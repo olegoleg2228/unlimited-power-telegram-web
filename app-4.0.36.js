@@ -1,6 +1,9 @@
 let shopEnabled=false,shopCache=null,shopQuery='',shopCategory='Все',shopWishesOnly=false;
 const shopPending=new Set();
 const equipmentUpdates=new WeakMap();
+const equipmentNoteStyle=document.createElement('style');
+equipmentNoteStyle.textContent='.equipment-row.equipment-deferred{background:#39214e;border-color:#8151a8;color:#f5e9ff}.equipment-deferred small{color:#e2bafa}.equipment-note-button{background:transparent;color:inherit;border:0;padding:0;text-align:left;font:inherit;min-width:0}.equipment-note-button:focus-visible{outline:2px solid #e2bafa}.equipment-hold{-webkit-touch-callout:none;user-select:none}';
+document.head.append(equipmentNoteStyle);
 let ownReviewCache=null,ownReviewPromise=null;
 const $=id=>document.getElementById(id),preview=location.pathname.endsWith('/preview.html');let profile=null,user=null;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -178,14 +181,21 @@ function shopProductMarkup(p,wished){return `<article class="shop-product"><a hr
 async function showShop(){if(!shopEnabled)return;currentTab='shop';shell('shop');$('content').innerHTML=loading();try{if(!shopCache)shopCache=await api('/api/shop/catalog');if(currentTab!=='shop')return;const categories=['Все',...new Set(shopCache.items.flatMap(p=>p.categories))];$('content').innerHTML=`<section class="panel shop-toolbar"><div class="section-heading"><h1>Магазин UP</h1><button class="secondary compact-level" id="shop-back">← Мой профиль</button></div><p class="small-note">Выбирай пожелания для команды. Нажатие «Хочу» не оформляет заказ и не гарантирует отправку.</p><label for="shop-search">Поиск по названию и модели</label><input id="shop-search" type="search" placeholder="Например, штангетки" value="${esc(shopQuery)}"><div class="shop-filters"><label for="shop-category">Категория</label><select id="shop-category">${categories.map(c=>`<option ${c===shopCategory?'selected':''}>${esc(c)}</option>`).join('')}</select><button class="secondary compact-level" id="shop-wished" aria-pressed="${shopWishesOnly}">Мои пожелания</button></div><p class="small-note" id="shop-summary" role="status"></p>${shopCache.stale?'<p class="small-note">Сайт временно не обновился. Показана последняя сохранённая копия каталога.</p>':''}<p class="small-note">Каталог обновлён: ${esc(new Date(shopCache.updatedAt).toLocaleString('ru-RU',{timeZone:'Asia/Yekaterinburg'}))}</p></section><p id="shop-feedback" role="status"></p><div class="shop-grid" id="shop-products"></div>`;const render=(changedId)=>{const items=shopMatches(shopCache.items,shopQuery,shopCategory,shopWishesOnly,shopCache.wishes);$('shop-summary').textContent='Найдено: '+items.length+' · В пожеланиях: '+shopCache.wishes.length;$('shop-products').innerHTML=items.map(p=>shopProductMarkup(p,shopCache.wishes.some(w=>w.id===p.id))).join('')||'<p>Товары не найдены. Попробуй другое название.</p>';document.querySelectorAll('[data-shop-wish]').forEach(b=>b.onclick=async()=>{if(shopPending.size)return;const id=b.dataset.shopWish,selected=!shopCache.wishes.some(w=>w.id===id);shopPending.add(id);render();try{const result=await api('/api/shop/wish','POST',{productId:id,selected});shopCache.wishes=result.wishes;shopPending.delete(id);if(currentTab==='shop'){if(!selected&&shopWishesOnly){const old=document.querySelector('[data-shop-wish="'+id+'"]')?.closest('.shop-product');if(old){old.classList.add('shop-leaving');await new Promise(resolve=>setTimeout(resolve,180));}}if(currentTab!=='shop')return;render(id);$('shop-feedback').textContent=selected?'Добавлено в «Мои пожелания». Команда увидит товар при разборе экипировки.':'Убрано из пожеланий.';}}catch(e){shopPending.delete(id);if(currentTab==='shop'){render();$('shop-feedback').textContent=e.message;}}});if(changedId){const changed=document.querySelector('[data-shop-wish="'+changedId+'"]');if(changed)changed.classList.add('shop-wish-done');}document.querySelectorAll('.shop-product img').forEach(img=>img.onerror=()=>{img.hidden=true;});};$('shop-back').onclick=card;$('shop-search').oninput=e=>{shopQuery=e.target.value;render();};$('shop-category').onchange=e=>{shopCategory=e.target.value;render();};$('shop-wished').onclick=()=>{shopWishesOnly=!shopWishesOnly;$('shop-wished').setAttribute('aria-pressed',String(shopWishesOnly));render();};render();}catch(e){if(currentTab==='shop')$('content').innerHTML='<p>'+esc(e.message)+'</p><button id="shop-retry" class="secondary">Попробовать снова</button>';if($('shop-retry'))$('shop-retry').onclick=showShop;}}
 
 function compactEquipmentMarkup(equipment,month,admin){
- const now=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(new Date()),d=new Date(now+'-15T12:00:00Z');d.setUTCMonth(d.getUTCMonth()-1);const previous=d.toISOString().slice(0,7);
+ const now=equipmentMonth();
  const legacy=(equipment.initialItems||String(equipment.initial||'').split(/\n/).map(item=>({item,state:'owned'}))).filter(r=>r.item.trim()).concat((equipment.sent||[]).map(r=>({...r,state:'sent'})));
  const rows=legacy.concat(equipment.items||[]).sort((a,b)=>Number(b.state!=='owned')-Number(a.state!=='owned')||String(b.month||'').localeCompare(String(a.month||''))); 
- return `<section class="panel review-block"><div class="section-heading"><h2>${admin?'Экипировка':'Моя экипировка'}</h2><button class="secondary compact-level" data-gear-add>${admin?'Выбрать для отправки':'Добавить экипировку'}</button></div><div class="equipment-list">${rows.map(r=>`<div data-equipment-row="${esc(r.id||'')}" class="equipment-row ${r.state==='owned'?'equipment-owned':r.month&&r.month<now?'equipment-previous':'equipment-current'}"><span>${esc(r.item)}${r.quantity>1?` ×${r.quantity}`:''}</span>${r.month?`<small>${esc(monthText(r.month))}</small>`:''}${admin&&r.id?`<button class="gear-remove" data-gear-remove="${esc(r.id)}" aria-label="Удалить ${esc(r.item)}">Удалить</button>`:''}</div>`).join('')||'<p class="small-note">Экипировка пока не указана.</p>'}</div>${String(equipment.wish||'').trim()||(equipment.wishProducts||[]).length?`<details class="equipment-wishes"><summary>Пожелания спортсмена</summary><p class="review-text">${esc(equipment.wish||'')}</p><p class="dialog-error" data-wish-error role="alert"></p><div class="shop-grid equipment-wish-grid">${(equipment.wishProducts||[]).map(p=>{const chosen=(equipment.items||[]).some(r=>r.productId===p.id&&r.month===now);return `<article class="shop-product"><a class="shop-image-link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.image||'')}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer"></a><h2>${esc(p.title)}</h2><div class="shop-product-actions">${admin?`<button class="${chosen?'secondary':''}" data-wish-plan="${esc(p.id)}" ${chosen?'disabled':''}>${chosen?'Выбрано ✓':'Выбрать для отправки'}</button>`:''}<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">На сайте ↗</a></div></article>`;}).join('')}</div>${!equipment.wish&&!(equipment.wishProducts||[]).length?'<p class="small-note">Пока нет пожеланий.</p>':''}${!admin?'<button class="secondary compact-level" data-equipment="wish">Изменить пожелание</button>':''}</details>`:''}${equipment.decisions?.some(r=>r.item&&r.month===month)?`<details><summary>Предыдущие решения</summary>${equipment.decisions.filter(r=>r.item&&r.month===month).map(r=>`<p>${esc(monthText(r.month))} · ${esc(r.item)}</p>`).join('')}</details>`:''}</section>`;
+ return `<section class="panel review-block"><div class="section-heading"><h2>${admin?'Экипировка':'Моя экипировка'}</h2><button class="secondary compact-level" data-gear-add>${admin?'Выбрать для отправки':'Добавить экипировку'}</button></div><div class="equipment-list">${rows.map(r=>`<div data-equipment-row="${esc(r.id||'')}" class="equipment-row ${r.state==='deferred'?'equipment-deferred':r.state==='owned'?'equipment-owned':r.month&&r.month<now?'equipment-previous':'equipment-current'}">${r.state==='deferred'&&admin?`<button type="button" class="equipment-note-button" data-confirm-equipment="${esc(r.id)}">${esc(r.item)}</button>`:`<span>${esc(r.item)}${r.quantity>1?` ×${r.quantity}`:' '}</span>`}${r.month?`<small>${r.state==='deferred'?'Предварительно · ':''}${esc(monthText(r.month))}</small>`:''}${admin&&r.id?`<button class="gear-remove" data-gear-remove="${esc(r.id)}" aria-label="Удалить ${esc(r.item)}">Удалить</button>`:''}</div>`).join('')||'<p class="small-note">Экипировка пока не указана.</p>'}</div>${String(equipment.wish||'').trim()||(equipment.wishProducts||[]).length?`<details class="equipment-wishes"><summary>Пожелания спортсмена</summary><p class="review-text">${esc(equipment.wish||'')}</p><p class="dialog-error" data-wish-error role="alert"></p><div class="shop-grid equipment-wish-grid">${(equipment.wishProducts||[]).map(p=>{const chosen=(equipment.items||[]).some(r=>r.productId===p.id&&r.month===now&&['planned','sent'].includes(r.state));return `<article class="shop-product"><a class="shop-image-link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(p.image||'')}" alt="${esc(p.title)}" loading="lazy" referrerpolicy="no-referrer"></a><h2>${esc(p.title)}</h2><div class="shop-product-actions">${admin?`<button class="${chosen?'secondary':''}" data-wish-plan="${esc(p.id)}" ${chosen?'disabled':''}>${chosen?'Выбрано ✓':'Выбрать для отправки'}</button>`:''}<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">На сайте ↗</a></div></article>`;}).join('')}</div>${!equipment.wish&&!(equipment.wishProducts||[]).length?'<p class="small-note">Пока нет пожеланий.</p>':''}${!admin?'<button class="secondary compact-level" data-equipment="wish">Изменить пожелание</button>':''}</details>`:''}${equipment.decisions?.some(r=>r.item&&r.month===month)?`<details><summary>Предыдущие решения</summary>${equipment.decisions.filter(r=>r.item&&r.month===month).map(r=>`<p>${esc(monthText(r.month))} · ${esc(r.item)}</p>`).join('')}</details>`:''}</section>`;
 }
 function wireCompactEquipment(root,data,id,admin,onUpdated,month){
  wireEquipmentRemoval(root,data,id,admin,onUpdated);
- if(admin)root.querySelectorAll('[data-wish-plan]').forEach(b=>b.onclick=()=>selectEquipmentInline(root,data,id,b.dataset.wishPlan,onUpdated));
+ if(admin){
+  root.querySelectorAll('[data-wish-plan]').forEach(button=>wireEquipmentHold(button,deferMonth=>
+   selectEquipmentInline(root,data,id,button.dataset.wishPlan,onUpdated,undefined,deferMonth)));
+  root.querySelectorAll('[data-confirm-equipment]').forEach(button=>button.onclick=()=>{
+   const note=data.equipment.items.find(item=>item.id===button.dataset.confirmEquipment);
+   if(note)confirmEquipmentNote(root,data,id,note,onUpdated);
+  });
+ }
  const add=root.querySelector('[data-gear-add]');if(add)add.onclick=()=>{if(!admin){showEquipmentScreen();return;}equipmentCatalogDialog(root,data,id,onUpdated);};
 
 }
@@ -203,13 +213,68 @@ async function loadProfileReviewCards(){
  try{if(!ownReviewPromise)ownReviewPromise=preview?Promise.resolve({reviews:[{month:'2026-10',platform:'Instagram',recommendation:'Добавь больше видео с тренировок.'}],equipment:{initial:'Штангетки UP Olymp',sent:[],items:[],decisions:[],wishProducts:[]}}):api('/api/review/own');const result=await ownReviewPromise;if(!validEquipmentReview(result))throw Error('Не удалось получить экипировку. Нажми «Повторить».');ownReviewCache=result;render(ownReviewCache);}catch(e){if(root.isConnected){root.innerHTML='<section class="panel"><h2>Моя экипировка</h2><p>'+esc(e.message)+'</p><button class="secondary compact-level" id="retry-profile-review">Повторить</button></section>';root.querySelector('#retry-profile-review').onclick=loadProfileReviewCards;}}finally{ownReviewPromise=null;}
 }
 
-async function selectEquipmentInline(root,data,id,productId,onUpdated,catalogProduct){
+function equipmentMonth(date=new Date()){
+ return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(date);
+}
+function wireEquipmentHold(button,select){
+ let timer,start,held=false;
+ const cancel=()=>{clearTimeout(timer);start=null;};
+ const open=()=>{
+  held=true;cancel();
+  const date=new Date(equipmentMonth()+'-01T12:00:00Z');
+  const months=Array.from({length:12},()=>{date.setUTCMonth(date.getUTCMonth()+1);return date.toISOString().slice(0,7);});
+  const d=dialogShell('На какой месяц запланировать?',`<form><label>Месяц<select>${months.map(month=>`<option value="${month}">${esc(monthText(month))}</option>`).join('')}</select></label><button>Добавить заметку</button></form>`);
+  d.querySelector('form').onsubmit=e=>{e.preventDefault();const month=d.querySelector('select').value;d.close();select(month);};
+ };
+ button.classList.add('equipment-hold');
+ button.title='Удерживай кнопку, чтобы выбрать будущий месяц';
+ button.onpointerdown=e=>{
+  if(button.disabled||!e.isPrimary||e.button!==0)return;
+  held=false;start=[e.clientX,e.clientY];timer=setTimeout(open,1100);
+ };
+ button.onpointermove=e=>{if(start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])>10)cancel();};
+ button.onpointerup=button.onpointercancel=button.onpointerleave=cancel;
+ button.oncontextmenu=e=>{if(!button.disabled)e.preventDefault();};
+ button.onkeydown=e=>{if(e.key==='Enter'&&e.shiftKey&&!e.repeat){e.preventDefault();open();}};
+ button.onclick=e=>{if(held&&e.detail!==0){held=false;e.preventDefault();return;}held=false;select();};
+}
+function confirmEquipmentNote(root,data,id,note,onUpdated){
+ const month=equipmentMonth();
+ if(note.month>month){
+  dialogShell('Запланировано на '+monthText(note.month),'<p>Подтвердить отправку можно с начала выбранного месяца.</p>');
+  return;
+ }
+ const d=dialogShell('Добавить к отправке?',`<p>${esc(note.item)} · ${esc(monthText(month))}</p><button data-confirm-note>Подтвердить</button>`);
+ d.querySelector('[data-confirm-note]').onclick=()=>{
+  d.close();
+  const requestId=reviewRequestId();
+  const transform=value=>{
+   const items=value.equipment.items.filter(item=>item.id!==note.id);
+   if(!items.some(item=>item.productId===note.productId&&item.month===month&&['planned','sent'].includes(item.state))){
+    items.push({...note,id:requestId,state:'planned',month});
+   }
+   return {...value,equipment:{...value.equipment,items}};
+  };
+  queueReviewChange(root,data,id,transform,'plan',{id,requestId,confirmNoteId:note.id},onUpdated,()=>markMonthly(id,{assigned:true}));
+ };
+}
+
+async function selectEquipmentInline(root,data,id,productId,onUpdated,catalogProduct,deferMonth){
  const product=catalogProduct||(data.equipment.wishProducts||[]).find(p=>p.id===productId);if(!product)return;
- if(currentTab==='monthly'){const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(new Date()),requestId=reviewRequestId();const transform=d=>({...d,equipment:{...d.equipment,items:(d.equipment.items||[]).some(r=>r.productId===productId&&r.month===month)?d.equipment.items:[...(d.equipment.items||[]),{id:requestId,productId,item:product.title,state:'planned',month}]}});return queueReviewChange(root,data,id,transform,'plan',{id,productId,requestId,reviewMonth:monthlyMonth},onUpdated,()=>markMonthly(id,{assigned:true}));}
+ if(deferMonth){
+  const requestId=reviewRequestId();
+  const transform=value=>{
+   const items=value.equipment.items||[];
+   if(items.some(item=>item.state==='deferred'&&item.productId===productId&&item.month===deferMonth))return value;
+   return {...value,equipment:{...value.equipment,items:[...items,{id:requestId,productId,item:product.title,state:'deferred',month:deferMonth}]}};
+  };
+  return queueReviewChange(root,data,id,transform,'plan',{id,productId,requestId,deferMonth},onUpdated);
+ }
+ if(currentTab==='monthly'){const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(new Date()),requestId=reviewRequestId();const transform=d=>({...d,equipment:{...d.equipment,items:(d.equipment.items||[]).some(r=>r.productId===productId&&r.month===month&&['planned','sent'].includes(r.state))?d.equipment.items:[...(d.equipment.items||[]),{id:requestId,productId,item:product.title,state:'planned',month}]}});return queueReviewChange(root,data,id,transform,'plan',{id,productId,requestId,reviewMonth:monthlyMonth},onUpdated,()=>markMonthly(id,{assigned:true}));}
 
  let state=equipmentUpdates.get(root);if(!state){state={confirmed:data,pending:new Map(),queue:Promise.resolve()};equipmentUpdates.set(root,state);}
  const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(new Date());
- if(state.pending.has(productId)||(state.confirmed.equipment.items||[]).some(r=>r.productId===productId&&r.month===month))return;
+ if(state.pending.has(productId)||(state.confirmed.equipment.items||[]).some(r=>r.productId===productId&&r.month===month&&['planned','sent'].includes(r.state)))return;
  const requestId=reviewRequestId();state.pending.set(productId,{id:'pending-'+requestId,productId,state:'planned',item:product.title,month});
  const render=()=>{const next={...state.confirmed,equipment:{...state.confirmed.equipment,items:[...(state.confirmed.equipment.items||[]),...state.pending.values()]}};onUpdated(next);const wishes=root.querySelector('.equipment-wishes');if(wishes)wishes.open=true;};render();
  const save=state.queue.then(async()=>{try{state.confirmed=await api('/api/review/plan','POST',{id,productId,requestId});state.pending.delete(productId);render();return true;}catch(e){state.pending.delete(productId);render();const error=root.querySelector('[data-wish-error]');if(error)error.textContent=e.message;return false;}finally{if(!state.pending.size)equipmentUpdates.delete(root);}});state.queue=save;return await save;
@@ -226,8 +291,8 @@ async function equipmentCatalogDialog(root,data,id,onUpdated){
  let current=data;const pending=new Set();
  const render=()=>{const found=shopMatches(items,d.querySelector('#gear-search').value,d.querySelector('#gear-category').value||'Все',false,[]),month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Yekaterinburg',year:'numeric',month:'2-digit'}).format(new Date());
  d.querySelector('#gear-summary').textContent='Найдено: '+found.length;
- d.querySelector('#gear-options').innerHTML=found.map(p=>{const chosen=(current.equipment.items||[]).some(r=>r.productId===p.id&&r.month===month&&r.state!=='owned');return equipmentCatalogCard(p,`<button class="${chosen?'secondary':''}" data-catalog-plan="${esc(p.id)}" ${chosen||pending.has(p.id)?'disabled':''}>${pending.has(p.id)?'Сохраняем…':chosen?'Выбрано ✓':'Выбрать для отправки'}</button>`);}).join('')||'<p>Ничего не найдено.</p>';
- d.querySelectorAll('[data-catalog-plan]').forEach(b=>b.onclick=async()=>{const product=items.find(p=>p.id===b.dataset.catalogPlan);pending.add(product.id);render();const saved=await selectEquipmentInline(root,current,id,product.id,next=>{current=next;onUpdated(next);render();},product);pending.delete(product.id);d.querySelector('.dialog-error').textContent=saved===false?'Не удалось сохранить выбор. Попробуй ещё раз.':'';render();});};
+ d.querySelector('#gear-options').innerHTML=found.map(p=>{const chosen=(current.equipment.items||[]).some(r=>r.productId===p.id&&r.month===month&&['planned','sent'].includes(r.state));return equipmentCatalogCard(p,`<button class="${chosen?'secondary':''}" data-catalog-plan="${esc(p.id)}" ${chosen||pending.has(p.id)?'disabled':''}>${pending.has(p.id)?'Сохраняем…':chosen?'Выбрано ✓':'Выбрать для отправки'}</button>`);}).join('')||'<p>Ничего не найдено.</p>';
+ d.querySelectorAll('[data-catalog-plan]').forEach(b=>wireEquipmentHold(b,async deferMonth=>{const product=items.find(p=>p.id===b.dataset.catalogPlan);pending.add(product.id);render();const saved=await selectEquipmentInline(root,current,id,product.id,next=>{current=next;onUpdated(next);render();},product,deferMonth);pending.delete(product.id);d.querySelector('.dialog-error').textContent=saved===false?'Не удалось сохранить выбор. Попробуй ещё раз.':'';render();}));};
  setupEquipmentFilters(d,items,render);render();
 }
 async function showEquipmentScreen(){
