@@ -11,13 +11,14 @@ function drawRows(items) {
     const row = document.createElement('div');
     row.className = 'row';
     for (const [className, value] of [
-      ['fill', ''], ['place', medals[index] || index + 1], ['name', item.name], ['value', number.format(item.value)]
+      ['fill', ''], ['place', item.value === null ? '—' : medals[index] || index + 1],
+      ['name', item.name], ['value', item.value === null ? 'Нет данных' : number.format(item.value)]
     ]) {
       const cell = document.createElement('span');
       cell.className = className;
       cell.textContent = value;
       if (className === 'fill') cell.style.width = (max ? item.value / max * 100 : 0) + '%';
-      if (className === 'place') cell.setAttribute('aria-label', 'Место ' + (index + 1));
+      if (className === 'place' && item.value !== null) cell.setAttribute('aria-label', 'Место ' + (index + 1));
       row.append(cell);
     }
     return row;
@@ -49,7 +50,7 @@ export async function showTeamRating(month) {
     });
     const data = await response.json();
     if (!data.ok) {
-      results.textContent = data.error === 'NOT_FOUND' ? 'Рейтинг доступен участникам чата UP | КОМАНДА.' : 'Откройте рейтинг заново через Telegram.';
+      results.textContent = data.error === 'Профиль не найден.' ? 'Рейтинг доступен участникам чата UP | КОМАНДА.' : 'Откройте рейтинг заново через Telegram.';
       return;
     }
     element('month-label').textContent = data.label;
