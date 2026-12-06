@@ -5,7 +5,7 @@ const launch = query.get('tgWebAppStartParam') || hash.get('tgWebAppStartParam')
   new URLSearchParams(hash.get('tgWebAppData') || '').get('start_param') || '';
 const rating = /^rating_(20\d{2}-(?:0[1-9]|1[0-2]))$/.exec(launch);
 if (rating) {
-  import('./team-rating.js?v=1').then(module => module.showTeamRating(rating[1])).catch(() => {
+  import('./team-rating.js?v=2').then(module => module.showTeamRating(rating[1])).catch(() => {
     document.getElementById('status').textContent = 'Не удалось открыть рейтинг. Откройте ссылку заново.';
     document.getElementById('screen').replaceChildren();
   });
